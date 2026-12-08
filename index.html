@@ -780,6 +780,9 @@ function rotateWeek(dow0){
   const L=days.map(w=>WEEK[w]).sort(); days.forEach((w,i)=>WEEK[w]=L[i]);
 }
 function planStart(a){
+  // "Já treinei hoje": a pessoa escolheu começar num dia específico (vale até refazer o questionário)
+  if(PROFILE&&PROFILE.startAt&&PROFILE.startAt.at===(PROFILE.planAt||PROFILE.updatedAt||"")){
+    const d=fromIso(PROFILE.startAt.d); const s=WEEK[d.getDay()]; if(s&&s!=="REST"&&s!=="TENNIS") rotateWeek(d.getDay()); return d }
   const st=(PROFILE&&(PROFILE.planAt||PROFILE.updatedAt))?new Date(PROFILE.planAt||PROFILE.updatedAt):new Date();
   const d0=new Date(st.getFullYear(),st.getMonth(),st.getDate());
   const ds=x=>`${x.getFullYear()}-${String(x.getMonth()+1).padStart(2,"0")}-${String(x.getDate()).padStart(2,"0")}`;
@@ -790,7 +793,7 @@ function planStart(a){
 }
 function applyPlan(){
   if(!(PROFILE&&PROFILE.answers)&&window.claude&&claude.use) return; // versão pessoal no Claude: mantém o plano original até haver questionário
-  const a=ans(); const sig=JSON.stringify([a,PROFILE&&PROFILE.planAt,(typeof SETS!=="undefined"&&SETS.length?SETS.reduce((m,s)=>s.date<m?s.date:m,"9"):""),(SPORTS.items||[]).map(i=>[i.sport,i.days,i.min,i.int])]);
+  const a=ans(); const sig=JSON.stringify([a,PROFILE&&PROFILE.planAt,PROFILE&&PROFILE.startAt,(typeof SETS!=="undefined"&&SETS.length?SETS.reduce((m,s)=>s.date<m?s.date:m,"9"):""),(SPORTS.items||[]).map(i=>[i.sport,i.days,i.min,i.int])]);
   if(sig===PLANSIG) return; PLANSIG=sig;
   const {sess,order}=buildSessions(a); Object.keys(SESS).forEach(k=>delete SESS[k]); Object.assign(SESS,sess);
   const {W,sportDays}=buildWeek(a,order); Object.keys(WEEK).forEach(k=>delete WEEK[k]); Object.assign(WEEK,W);
@@ -927,7 +930,7 @@ function head(info){
 }
 function renderTreino(){
   const info=dayInfo(sel); const v=$("#view");
-  if(info.s==="REST"){ v.innerHTML=`<div class="hero">${head(info)}<h1>${info.inPlan?"Descanso":"Seu plano começa "+(iso(START)===iso(new Date(Date.now()+864e5))?"amanhã":"em "+br(iso(START)))}</h1><div class="sub">${info.inPlan?"":`O primeiro treino é o Treino ${WEEK[START.getDay()]}, no dia ${br(iso(START))}. Hoje, `}${info.inPlan?"Sem treino hoje.":"sem treino."} Bata 8 mil passos, a proteína (${PROT_T()} g) e durma de 7 a 8 horas.</div></div>${weekCard()}${orphanCard(sel,null)}<div class="card"><button class="big" onclick="go('dia')">Registrar fim do dia</button></div>${uploadCard()}${baseLink("treino")}`; return }
+  if(info.s==="REST"){ v.innerHTML=`<div class="hero">${head(info)}<h1>${info.inPlan?"Descanso":"Seu plano começa "+(iso(START)===iso(new Date(Date.now()+864e5))?"amanhã":"em "+br(iso(START)))}</h1><div class="sub">${info.inPlan?"":`O primeiro treino é o Treino ${WEEK[START.getDay()]}, no dia ${br(iso(START))}. Hoje, `}${info.inPlan?"Sem treino hoje.":"sem treino."} Bata 8 mil passos, a proteína (${PROT_T()} g) e durma de 7 a 8 horas.</div>${info.inPlan?"":startTodayBtn()}</div>${weekCard()}${orphanCard(sel,null)}<div class="card"><button class="big" onclick="go('dia')">Registrar fim do dia</button></div>${uploadCard()}${baseLink("treino")}`; return }
   if(info.s==="TENNIS"){ const its=(PLANINFO.sportDays&&PLANINFO.sportDays[info.dow])||[];
     v.innerHTML=`<div class="hero">${head(info)}<h1>Dia de esporte</h1><div class="sub">Sem musculação hoje. Capriche no carboidrato antes, leve água com eletrólitos e registre cada esporte ao terminar.</div></div>
     ${weekCard()}${orphanCard(sel,null)}${sportDayCards()}${uploadCard()}${baseLink("treino")}`; return }
@@ -1718,6 +1721,16 @@ function weekCard(){
       <div class="row" style="margin-top:10px"><button class="ghost" style="flex:1" onclick="go('esportes')">Esportes da semana</button><button class="big" style="flex:1;margin:0;height:44px" onclick="weekOpen=false;render(true)">Pronto</button></div>`
       :`<button class="ghost" style="width:100%;margin-top:10px;height:40px" onclick="weekOpen=true;render(true)">Editar dias de treino e descanso</button>`}</div>`;
 }
+// Começar o plano hoje (quem fez o questionário depois do horário do treino e já treinou)
+function startTodayBtn(){ const t=iso(new Date()); return (iso(START)>t&&PROFILE&&PROFILE.answers)?`<button class="big" style="margin-top:12px" onclick="startToday()">Já treinei hoje · começar hoje</button>`:"" }
+window.startToday=()=>{
+  if(!PROFILE||!PROFILE.answers){ toast("Responda o questionário Conheça você primeiro",true); return }
+  const P=JSON.parse(JSON.stringify(PROFILE)); const now=new Date(); const dow=now.getDay();
+  if(!SESS[WEEK[dow]]){ const cur=[0,1,2,3,4,5,6].filter(x=>SESS[WEEK[x]]); const nx=[...cur,dow];
+    P.answers.semana=[1,2,3,4,5,6,0].filter(x=>nx.includes(x)).map(x=>DIAS_SEM[x]); P.answers.dias=String(nx.length); P.updatedAt=now.toISOString() }
+  if(!P.planAt) P.planAt=P.updatedAt||now.toISOString();
+  P.startAt={d:iso(now),at:P.planAt}; PLANSIG=""; sel=iso(now); saveProfile(P); toast("Plano começa hoje ✓ Registre seu treino");
+};
 window.toggleTrainDay=d=>{
   if(!PROFILE||!PROFILE.answers){ toast("Responda o questionário Conheça você primeiro",true); return }
   const cur=[0,1,2,3,4,5,6].filter(x=>SESS[WEEK[x]]); let nx=cur.includes(d)?cur.filter(x=>x!==d):[...cur,d];
